@@ -647,6 +647,10 @@ xはX1のキーボードから入力可能な32文字までの文字列です。
 
 　なお、EMMの00000番地が「01h」でなければEMMからの起動はせずにX1_SD Launcherが起動しますが、00000番地以降に異常があってもチェックはしていないので最悪暴走します。
 
+　起動させたいEMMにはDISK版HuBASICの「Utility」から「2...COPY ALL」を使ってDISK版HuBASICをコピーします。
+
+　実機のFDDからEMMにコピーしてもよいですが、エミュレーター上でDISK版HuBASICのEMMのイメージを作成し、EMMMENUのEMMLOADでEMMに書き込む方法もあります。
+
 ### BOOT LOADERをROMに書き込む
 　EMMフォルダにある「BOOT_LOADER.X1T」をROMに書き込みます。
 
