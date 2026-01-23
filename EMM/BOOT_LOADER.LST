@@ -1,0 +1,427 @@
+                                ;*** AILZ80ASM *** Z-80 Assembler, version 1.0.28.0, LST:Full:4
+                                ;2024.1.26 ワークエリアも転送するよう修正
+                                
+                                ;07CH PORTA 送信データ(下位4ビット)
+                                ;07DH PORTB 受信データ(8ビット)
+                                ;
+                                ;07EH PORTC Bit
+                                ;7 IN  CHK
+                                ;6 IN
+                                ;5 IN
+                                ;4 IN 
+                                ;3 OUT
+                                ;2 OUT FLG
+                                ;1 OUT
+                                ;0 OUT
+                                ;
+                                ;07FH コントロールレジスタ
+                                
+000000 0000                             ORG     0000H
+                                
+000000 0000 31FFCF          10          LD      SP,0CFFFH               ;スタックポインタ設定
+                                        
+       0003                     TENSO:                                     ;SDからの読み込みプログラムをメモリ後半に転送
+000003 0003 211100          10          LD      HL,MARK1
+000006 0006 1100D0          10          LD      DE,MARK2                   ;D000hへ転送
+000009 0009 018B02          10          LD      BC,MARK3-MARK2-1
+00000C 000C EDB0                        LDIR
+00000E 000E C300D0          10          JP      MARK2
+                                
+       0011                     MARK1:
+000011 D000                             ORG     0D000H,MARK1
+                                
+       D000                     MARK2:
+                                ;**** 8255初期化 ****
+                                ;PORTC下位BITをOUTPUT、上位BITをINPUT、PORTBをINPUT、PORTAをOUTPUT
+000011 D000 3E8A             7  INIT:   LD      A,8AH
+000013 D002 017F00          10          LD      BC,007FH
+000016 D005 ED79            12          OUT     (C),A
+                                ;出力BITをリセット
+000018 D007 3E00             7  INIT2:  LD      A,00H      ;PORTA <- 0
+00001A D009 017C00          10          LD      BC,007CH
+00001D D00C ED79            12          OUT     (C),A
+00001F D00E 017E00          10          LD      BC,007EH
+000022 D011 ED79            12          OUT     (C),A   ;PORTC <- 0
+                                
+       D013                     START:
+000024 D013 F3               4          DI
+000025 D014 CD74D1          17          CALL    TCLR       ;テキスト画面消去
+                                
+000028 D017 CDBAD1          17          CALL    EMMCHECK
+00002B D01A 3E81             7          LD      A,81H      ;BOOTコマンド81H
+00002D D01C CD22D1          17          CALL    STCD       ;コマンドコード送信
+000030 D01F A7               4          AND     A          ;00以外ならERROR
+000031 D020 C260D0          10          JP      NZ,ERR
+                                
+000034 D023 2187D0          10          LD      HL,LNAME   ;ファイルネーム送信「X1_SD_BOOT.X1T」
+000037 D026 CD29D1          17          CALL    STFS
+00003A D029 A7               4          AND     A          ;00以外ならERROR
+00003B D02A C260D0          10          JP      NZ,ERR
+                                
+00003E D02D 3E06             7          LD      A,06H
+000040 D02F 326AD2          13          LD      (CURX),A
+000043 D032 3E0C             7          LD      A,0CH
+000045 D034 326BD2          13          LD      (CURY),A
+000048 D037 217DD0          10          LD      HL,MSG1    ;LOADING X1_SD_BOOT.X1T表示
+00004B D03A CD3CD1          17          CALL    STRPR
+                                
+00004E D03D CDB1D0          17          CALL    HDRCV      ;ヘッダ情報受信
+                                
+000051 D040 3EE4             7          LD      A,0E4H     ;サブCPU割込み停止
+000053 D042 CD85D1          17          CALL    COMOUT
+000056 D045 AF               4          XOR     A
+000057 D046 CDA3D1          17          CALL    TRANS49
+                                
+                                ;データ受信
+00005A D049 2A82D2          16          LD      HL,(EXEAD)
+00005D D04C E5              11          PUSH    HL
+00005E D04D 2A80D2          16          LD      HL,(SADRS)
+000061 D050 ED5B7ED2        20          LD      DE,(FSIZE)
+000065 D054 CDC3D0          17  DBRLOP: CALL    RCVBYTE
+000068 D057 77               7          LD      (HL),A
+000069 D058 1B               6          DEC     DE
+00006A D059 7A               4          LD      A,D
+00006B D05A B3               4          OR      E
+00006C D05B 23               6          INC     HL
+00006D D05C 20F6            12          JR      NZ,DBRLOP   ;DE=0までLOOP
+       D05E                     DBRLOP1:
+00006F D05E E1              10          POP     HL
+000070 D05F E9               4          JP      (HL)        ;実行番地へジャンプ
+                                
+000071 D060 21A7D0          10  ERR:    LD      HL,MSG2    ;NOT FOUND
+000074 D063 117DD0          10          LD      DE,MSG1
+000077 D066 010A00          10          LD      BC,10
+00007A D069 EDB0                        LDIR
+00007C D06B 3E06             7  ERR2:   LD      A,06H
+00007E D06D 326AD2          13          LD      (CURX),A
+000081 D070 3E0C             7          LD      A,0CH
+000083 D072 326BD2          13          LD      (CURY),A
+000086 D075 217DD0          10          LD      HL,MSG1
+000089 D078 CD3CD1          17          CALL    STRPR
+00008C D07B 18EE            12          JR      ERR2
+                                
+00008E D07D 4C4F4144494E4720    MSG1:   DB      'LOADING   '
+            2020                
+                                
+000098 D087 58315F53445F424F    LNAME:  DB      'X1_SD_BOOT.X1T',00H
+            4F542E58315400      
+0000A7 D096 00 LEN:17                   DB      00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H
+                                
+0000B8 D0A7 4E4F5420464F554E    MSG2:   DB      'NOT FOUND '
+            4420                
+                                
+                                ;ヘッダ受信
+0000C2 D0B1 216CD2          10  HDRCV:  LD      HL,IPLFCB
+0000C5 D0B4 0620             7          LD      B,20H
+0000C7 D0B6 CDC3D0          17  HDRC1:  CALL    RCVBYTE    ;IPL用FCB受信
+0000CA D0B9 77               7          LD      (HL),A
+0000CB D0BA 23               6          INC     HL
+0000CC D0BB 10F9            13          DJNZ    HDRC1
+0000CE D0BD 217DD2          10          LD      HL,FNAME+16
+0000D1 D0C0 AF               4          XOR     A
+0000D2 D0C1 77               7          LD      (HL),A
+0000D3 D0C2 C9              10          RET
+                                
+                                ;**** 1BYTE受信 ****
+                                ;受信DATAをAレジスタにセットしてリターン
+       D0C3                     RCVBYTE:
+0000D4 D0C3 C5              11          PUSH    BC
+0000D5 D0C4 CDE1D0          17          CALL    F1CHK      ;PORTC BIT7が1になるまでLOOP
+0000D8 D0C7 017D00          10          LD      BC,007DH
+0000DB D0CA ED78            12          IN      A,(C)   ;PORTB -> A
+0000DD D0CC F5              11          PUSH    AF
+0000DE D0CD 3E05             7          LD      A,05H
+0000E0 D0CF 017F00          10          LD      BC,007FH
+0000E3 D0D2 ED79            12          OUT     (C),A    ;PORTC BIT2 <- 1
+0000E5 D0D4 CDEBD0          17          CALL    F2CHK      ;PORTC BIT7が0になるまでLOOP
+0000E8 D0D7 3E04             7          LD      A,04H
+0000EA D0D9 017F00          10          LD      BC,007FH
+0000ED D0DC ED79            12          OUT     (C),A    ;PORTC BIT2 <- 0
+0000EF D0DE F1              10          POP     AF
+0000F0 D0DF C1              10          POP     BC
+0000F1 D0E0 C9              10          RET
+                                
+                                ;**** BUSYをCHECK(1) ****
+                                ; 7EH BIT7が1になるまでLOP
+0000F2 D0E1 017E00          10  F1CHK:  LD      BC,007EH
+0000F5 D0E4 ED78            12          IN      A,(C)
+0000F7 D0E6 E680             7          AND     80H        ;PORTC BIT7 = 1?
+0000F9 D0E8 28F7            12          JR      Z,F1CHK
+0000FB D0EA C9              10          RET
+                                
+                                ;**** BUSYをCHECK(0) ****
+                                ; 7EH BIT7が0になるまでLOOP
+0000FC D0EB 017E00          10  F2CHK:  LD      BC,007EH
+0000FF D0EE ED78            12          IN      A,(C)
+000101 D0F0 E680             7          AND     80H        ;PORTC BIT7 = 0?
+000103 D0F2 20F7            12          JR      NZ,F2CHK
+000105 D0F4 C9              10          RET
+                                
+                                ;**** 1BYTE送信 ****
+                                ;Aレジスタの内容をPORTA下位4BITに4BITずつ送信
+       D0F5                     SNDBYTE:
+000106 D0F5 C5              11          PUSH    BC
+000107 D0F6 F5              11          PUSH    AF
+000108 D0F7 1F               4          RRA
+000109 D0F8 1F               4          RRA
+00010A D0F9 1F               4          RRA
+00010B D0FA 1F               4          RRA
+00010C D0FB E60F             7          AND     0FH
+00010E D0FD CD08D1          17          CALL    SND4BIT
+000111 D100 F1              10          POP     AF
+000112 D101 E60F             7          AND     0FH
+000114 D103 CD08D1          17          CALL    SND4BIT
+000117 D106 C1              10          POP     BC
+000118 D107 C9              10          RET
+                                
+                                ;**** 4BIT送信 ****
+                                ;Aレジスタ下位4ビットを送信する
+       D108                     SND4BIT:
+000119 D108 017C00          10          LD      BC,007CH
+00011C D10B ED79            12          OUT     (C),A
+00011E D10D 3E05             7          LD      A,05H
+000120 D10F 017F00          10          LD      BC,007FH
+000123 D112 ED79            12          OUT     (C),A    ;PORTC BIT2 <- 1
+000125 D114 CDE1D0          17          CALL    F1CHK      ;PORTC BIT7が1になるまでLOOP
+000128 D117 3E04             7          LD      A,04H
+00012A D119 017F00          10          LD      BC,007FH
+00012D D11C ED79            12          OUT     (C),A    ;PORTC BIT2 <- 0
+00012F D11E CDEBD0          17          CALL    F2CHK
+000132 D121 C9              10          RET
+                                
+                                ;**** コマンド送信 (IN:A コマンドコード)****
+000133 D122 CDF5D0          17  STCD:   CALL    SNDBYTE    ;Aレジスタのコマンドコードを送信
+000136 D125 CDC3D0          17          CALL    RCVBYTE    ;状態取得(00H=OK)
+000139 D128 C9              10          RET
+                                
+                                ;**** ファイルネーム送信(IN:HL ファイルネームの先頭) ******
+00013A D129 0620             7  STFS:   LD      B,20H
+00013C D12B 7E               7  STFS1:  LD      A,(HL)     ;FNAME送信
+00013D D12C CDF5D0          17          CALL    SNDBYTE
+000140 D12F 23               6          INC     HL
+000141 D130 05               4          DEC     B
+000142 D131 20F8            12          JR      NZ,STFS1
+000144 D133 3E0D             7          LD      A,0DH
+000146 D135 CDF5D0          17          CALL    SNDBYTE
+000149 D138 CDC3D0          17          CALL    RCVBYTE    ;状態取得(00H=OK)
+00014C D13B C9              10          RET
+                                
+                                ;文字列を表示
+00014D D13C 7E               7  STRPR:  LD      A,(HL)
+00014E D13D FE00             7          CP      00H
+000150 D13F C8              11          RET     Z
+000151 D140 CD46D1          17          CALL    PRINT
+000154 D143 23               6          INC     HL
+000155 D144 18F6            12          JR      STRPR
+                                
+                                ;Aレジスタの内容をASCIIコードとしてCURX,Yの位置に表示
+000157 D146 E5              11  PRINT:  PUSH    HL
+000158 D147 F5              11          PUSH    AF
+000159 D148 CD59D1          17          CALL    CALXY
+00015C D14B ED78            12          IN      A,(C)
+00015E D14D F1              10          POP     AF
+00015F D14E ED79            12          OUT     (C),A
+000161 D150 3A6AD2          13          LD      A,(CURX)
+000164 D153 3C               4          INC     A
+000165 D154 326AD2          13          LD      (CURX),A
+000168 D157 E1              10          POP     HL
+000169 D158 C9              10          RET
+                                        
+                                ;CURX,YからV-RAMアドレスを算出
+00016A D159 D5              11  CALXY:  PUSH    DE
+00016B D15A E5              11          PUSH    HL
+00016C D15B 21D82F          10          LD      HL,3000H-28H
+00016F D15E 3A6BD2          13          LD      A,(CURY)
+000172 D161 3C               4          INC     A
+000173 D162 47               4          LD      B,A
+000174 D163 1600             7          LD      D,00H
+000176 D165 1E28             7          LD      E,28H
+000178 D167 19              11  CALXY1: ADD     HL,DE
+000179 D168 10FD            13          DJNZ    CALXY1
+00017B D16A 3A6AD2          13          LD      A,(CURX)
+00017E D16D 5F               4          LD      E,A
+00017F D16E 19              11          ADD     HL,DE
+000180 D16F 44               4          LD      B,H
+000181 D170 4D               4          LD      C,L
+000182 D171 E1              10          POP     HL
+000183 D172 D1              10          POP     DE
+000184 D173 C9              10          RET
+                                
+                                ;テキスト画面消去
+       D174                     TCLR:
+                                ;       IN      A,(C)
+000185 D174 010030          10          LD      BC,3000H
+000188 D177 11E803          10          LD      DE,03E8H
+00018B D17A 3E20             7  TCLR1:  LD      A,20H
+00018D D17C ED79            12          OUT     (C),A
+00018F D17E 03               6          INC     BC
+000190 D17F 1B               6          DEC     DE
+000191 D180 7A               4          LD      A,D
+000192 D181 B3               4          OR      E
+000193 D182 20F6            12          JR      NZ,TCLR1
+000195 D184 C9              10          RET
+                                        
+                                ;サブCPUへコマンド送信
+       D185                     COMOUT:
+000196 D185 FB               4          EI
+000197 D186 CDA3D1          17          CALL    TRANS49
+00019A D189 CDB0D1          17          CALL    IBFCK
+00019D D18C F3               4          DI
+00019E D18D C9              10          RET
+                                
+       D18E                     RECV49:
+00019F D18E C5              11          PUSH    BC
+0001A0 D18F CD99D1          17          CALL    OBFCK
+0001A3 D192 010019          10          LD      BC,1900h
+0001A6 D195 ED78            12          IN      A,(C)
+0001A8 D197 C1              10          POP     BC
+0001A9 D198 C9              10          RET
+                                
+       D199                     OBFCK:
+0001AA D199 01011A          10          LD      BC,1A01h
+       D19C                     OBF1:
+0001AD D19C ED78            12          IN      A,(C)
+0001AF D19E E620             7          AND     20h
+0001B1 D1A0 20FA            12          JR      NZ,OBF1
+0001B3 D1A2 C9              10          RET
+                                
+                                ;サブCPUがデータを受け取れるまで待ち、送信要求コードを送る
+       D1A3                     TRANS49:
+0001B4 D1A3 C5              11          PUSH    BC
+0001B5 D1A4 F5              11          PUSH    AF
+0001B6 D1A5 CDB0D1          17          CALL    IBFCK
+0001B9 D1A8 F1              10          POP     AF
+0001BA D1A9 010019          10          LD      BC,1900h
+0001BD D1AC ED79            12          OUT     (C),A
+0001BF D1AE C1              10          POP     BC
+0001C0 D1AF C9              10          RET
+                                
+                                ;サブCPUのIBFをチェックし、待機
+       D1B0                     IBFCK:
+0001C1 D1B0 01011A          10          LD      BC,1A01h
+       D1B3                     IBFCK1:
+0001C4 D1B3 ED78            12          IN      A,(C)
+0001C6 D1B5 E640             7          AND     40h
+0001C8 D1B7 20FA            12          JR      NZ,IBFCK1
+0001CA D1B9 C9              10          RET
+                                
+       D1BA                     EMMCHECK:
+0001CB D1BA 3EE4             7          LD      A,0E4H     ;サブCPU割込み停止
+0001CD D1BC CD85D1          17          CALL    COMOUT
+0001D0 D1BF AF               4          XOR     A
+0001D1 D1C0 CDA3D1          17          CALL    TRANS49
+0001D4 D1C3 3EE6             7          LD      A,0E6H
+0001D6 D1C5 CDA3D1          17          CALL    TRANS49
+0001D9 D1C8 CD8ED1          17          CALL    RECV49
+0001DC D1CB 67               4          LD      H,A
+0001DD D1CC CD8ED1          17          CALL    RECV49
+0001E0 D1CF 6F               4          LD      L,A
+                                        
+0001E1 D1D0 FE30             7          CP      '0'
+0001E3 D1D2 2005            12          JR      NZ,EMC1
+0001E5 D1D4 01000D          10          LD      BC,0D00H            ;EMM I/Oアドレス 0D00H
+0001E8 D1D7 1818            12          JR      EMC99
+0001EA D1D9 FE31             7  EMC1:   CP      '1'
+0001EC D1DB 2005            12          JR      NZ,EMC2
+0001EE D1DD 01040D          10          LD      BC,0D04H            ;EMM I/Oアドレス 0D04H
+0001F1 D1E0 180F            12          JR      EMC99
+0001F3 D1E2 FE32             7  EMC2:   CP      '2'
+0001F5 D1E4 2005            12          JR      NZ,EMC3
+0001F7 D1E6 01080D          10          LD      BC,0D08H            ;EMM I/Oアドレス 0D08H
+0001FA D1E9 1806            12          JR      EMC99
+0001FC D1EB FE33             7  EMC3:   CP      '3'
+0001FE D1ED C0              11          RET     NZ
+0001FF D1EE 010C0D          10          LD      BC,0D0CH            ;EMM I/Oアドレス 0D0CH
+                                
+       D1F1                     EMC99:
+000202 D1F1 AF               4          XOR     A               ;EMMアドレスリセット
+000203 D1F2 ED79            12          OUT     (C),A
+000205 D1F4 03               6          INC     BC
+000206 D1F5 ED79            12          OUT     (C),A
+000208 D1F7 03               6          INC     BC
+000209 D1F8 ED79            12          OUT     (C),A
+00020B D1FA 03               6          INC     BC
+                                
+00020C D1FB ED78            12          IN      A,(C)
+00020E D1FD FE01             7          CP      01H
+000210 D1FF C0              11          RET     NZ
+000211 D200 2187D0          10          LD      HL,LNAME
+000214 D203 1610             7          LD      D,10H
+000216 D205 ED78            12  FN1:    IN      A,(C)
+000218 D207 77               7          LD      (HL),A
+000219 D208 23               6          INC     HL
+00021A D209 15               4          DEC     D
+00021B D20A 20F9            12          JR      NZ,FN1
+                                
+00021D D20C 3E06             7          LD      A,06H
+00021F D20E 326AD2          13          LD      (CURX),A
+000222 D211 3E0C             7          LD      A,0CH
+000224 D213 326BD2          13          LD      (CURY),A
+000227 D216 217DD0          10          LD      HL,MSG1    ;LOADING 表示
+00022A D219 C5              11          PUSH    BC
+00022B D21A CD3CD1          17          CALL    STRPR
+00022E D21D C1              10          POP     BC
+                                
+00022F D21E ED78            12          IN      A,(C)
+000231 D220 ED78            12          IN      A,(C)
+000233 D222 6F               4          LD      L,A
+000234 D223 ED78            12          IN      A,(C)
+000236 D225 67               4          LD      H,A
+000237 D226 227ED2          16          LD      (FSIZE),HL
+00023A D229 ED78            12          IN      A,(C)
+00023C D22B ED78            12          IN      A,(C)
+00023E D22D ED78            12          IN      A,(C)
+000240 D22F ED78            12          IN      A,(C)
+000242 D231 ED78            12          IN      A,(C)
+000244 D233 ED78            12          IN      A,(C)
+000246 D235 ED78            12          IN      A,(C)
+000248 D237 ED78            12          IN      A,(C)
+00024A D239 ED78            12          IN      A,(C)
+00024C D23B ED78            12          IN      A,(C)
+                                
+00024E D23D ED78            12          IN      A,(C)
+000250 D23F 67               4          LD      H,A
+000251 D240 AF               4          XOR     A
+000252 D241 6F               4          LD      L,A
+000253 D242 2280D2          16          LD      (SADRS),HL
+                                
+000256 D245 0B               6          DEC     BC
+000257 D246 0B               6          DEC     BC
+000258 D247 0B               6          DEC     BC
+                                        
+000259 D248 2A80D2          16          LD      HL,(SADRS)
+00025C D24B 7D               4          LD      A,L
+00025D D24C ED79            12          OUT     (C),A
+00025F D24E 03               6          INC     BC
+000260 D24F 7C               4          LD      A,H
+000261 D250 ED79            12          OUT     (C),A
+000263 D252 03               6          INC     BC
+000264 D253 AF               4          XOR     A
+000265 D254 ED79            12          OUT     (C),A
+000267 D256 03               6          INC     BC
+                                        
+000268 D257 210000          10          LD      HL,0000H
+00026B D25A ED5B7ED2        20          LD      DE,(FSIZE)
+                                
+00026F D25E ED78            12  EMLOP:  IN      A,(C)
+000271 D260 77               7          LD      (HL),A
+000272 D261 23               6          INC     HL
+000273 D262 1B               6          DEC     DE
+000274 D263 7A               4          LD      A,D
+000275 D264 B3               4          OR      E
+000276 D265 20F7            12          JR      NZ,EMLOP
+000278 D267 C30000          10          JP      0000H
+                                
+00027B D26A 00                  CURX:   DB      0
+00027C D26B 00                  CURY:   DB      0
+00027D D26C 00                  IPLFCB: DB      0
+00027E D26D 00 LEN:17           FNAME:  DB      0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+00028F D27E 0000                FSIZE:  DB      0,0
+000291 D280 0000                SADRS:  DB      0,0
+000293 D282 0000                EXEAD:  DB      0,0
+000295 D284 0000000000000000            DB      0,0,0,0,0,0,0,0
+                                
+       D28C                     MARK3:
+                                
+                                        END
+[EOF:BOOT_LOADER.S:SHIFT_JIS]
